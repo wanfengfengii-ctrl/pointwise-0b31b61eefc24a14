@@ -2,6 +2,14 @@
   "version": 1,
   "kind": "cli",
   "setup": [],
-  "verify": ["python3", "-B", "check_project.py"],
-  "demo": ["python3", "-B", "-m", "unittest", "-v", "tests.test_proofs.TestProof.test_fit", "tests.test_show.TestShow.test_close_and_read"]
+  "verify": ["python3", "-B", "verify_delivery.py"],
+  "demo": [
+    "python3",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "live_swap_scenarios.LiveSwapScenarios.test_discard_then_late_after_flip",
+    "live_swap_scenarios.LiveSwapScenarios.test_flip_wins"
+  ]
 }

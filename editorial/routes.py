@@ -2,7 +2,8 @@ import argparse
 from dataclasses import asdict
 
 from editorial.drafts import DraftConflict, save_draft
-from editorial.http import Endpoint, JsonError, JsonResponse, require_number, serve_loopback
+from editorial.http import Endpoint, JsonError, JsonResponse, require_number, serve_loopback, validate_loopback_url
+from editorial.live_routes import live_swap_endpoints
 from editorial.proofs import ProofError, create_proof
 from editorial.revisions import get_draft_revision
 from editorial.storage import EditorialStore
@@ -11,7 +12,7 @@ from exhibits.routes import exhibit_endpoints
 from issues.routes import issue_endpoints
 
 
-def editorial_endpoints(store: EditorialStore) -> list[Endpoint]:
+def editorial_endpoints(store: EditorialStore, board_url: str | None = None) -> list[Endpoint]:
     def draft(params, body):
         if 'expected_revision' not in body:
             raise JsonError(422, 'invalid_field', field='expected_revision')
@@ -55,21 +56,24 @@ def editorial_endpoints(store: EditorialStore) -> list[Endpoint]:
         Endpoint('POST', '/exhibits/{exhibit_id}/drafts', draft),
         Endpoint('GET', '/exhibits/{exhibit_id}/drafts/{revision}', draft_read),
         Endpoint('POST', '/exhibits/{exhibit_id}/proofs', proof),
-    ]
+    ] + live_swap_endpoints(store, board_url)
 
 
-def serve_editorial(path, port: int = 8101):
+def serve_editorial(path, port: int = 8101, board_url: str | None = None):
+    if board_url is not None:
+        validate_loopback_url(board_url)
     store = EditorialStore(path)
     store.initialize()
-    return serve_loopback(editorial_endpoints(store), port)
+    return serve_loopback(editorial_endpoints(store, board_url), port)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description='Run the workshop editorial service')
     parser.add_argument('--db', required=True)
     parser.add_argument('--port', type=int, default=8101)
+    parser.add_argument('--board', default=None, help='loopback base URL of the board service')
     args = parser.parse_args()
-    with serve_editorial(args.db, args.port) as server:
+    with serve_editorial(args.db, args.port, args.board) as server:
         print(f'Editorial http://127.0.0.1:{server.server_port}', flush=True)
         try:
             server.serve_forever()

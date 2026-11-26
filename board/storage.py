@@ -4,6 +4,7 @@ from pathlib import Path
 
 from board.cells import init_cell_schema
 from board.device import init_device_schema
+from board.live import init_live_swap_schema
 from board.readback import init_preparation_schema
 from floor.sessions import init_show_schema
 
@@ -19,6 +20,7 @@ class BoardStore:
             init_cell_schema(db)
             init_preparation_schema(db)
             init_show_schema(db)
+            init_live_swap_schema(db)
 
     @contextmanager
     def _transaction(self, *, write: bool):

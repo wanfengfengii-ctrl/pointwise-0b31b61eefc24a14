@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable
 from urllib.error import HTTPError, URLError
 from urllib.parse import unquote, urlsplit
-from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 
 class JsonError(Exception):
@@ -13,6 +13,10 @@ class JsonError(Exception):
         super().__init__(error)
         self.status = status
         self.body = dict(error=error, **details)
+
+
+class UpstreamTransportError(Exception):
+    """The upstream did not provide a definitive HTTP response."""
 
 
 @dataclass(frozen=True)
@@ -70,12 +74,19 @@ def make_handler(endpoints: list[Endpoint]) -> type[BaseHTTPRequestHandler]:
         def log_message(self, _format, *_args):
             pass
 
-        def _read_body(self) -> dict:
+        def _read_body(self, *, allow_empty: bool = False) -> dict:
             try:
                 length = int(self.headers.get('Content-Length', '0'))
                 if length <= 0:
+                    if allow_empty:
+                        return {}
                     raise ValueError('empty body')
-                body = json.loads(self.rfile.read(length))
+                raw = self.rfile.read(length)
+                if not raw:
+                    if allow_empty:
+                        return {}
+                    raise ValueError('empty body')
+                body = json.loads(raw)
             except (ValueError, UnicodeError) as exc:
                 raise JsonError(400, 'invalid_json') from exc
             if not isinstance(body, dict):
@@ -88,7 +99,11 @@ def make_handler(endpoints: list[Endpoint]) -> type[BaseHTTPRequestHandler]:
                 for endpoint in endpoints:
                     params = endpoint.match(self.command, path)
                     if params is not None:
-                        body = self._read_body() if self.command == 'POST' else {}
+                        if self.command == 'POST':
+                            allow_empty = endpoint.pattern.endswith(('/flip', '/discard'))
+                            body = self._read_body(allow_empty=allow_empty)
+                        else:
+                            body = {}
                         response = endpoint.action(params, body)
                         break
                 else:
@@ -97,6 +112,8 @@ def make_handler(endpoints: list[Endpoint]) -> type[BaseHTTPRequestHandler]:
                 response = JsonResponse(400, {'error': 'invalid_path'})
             except JsonError as exc:
                 response = JsonResponse(exc.status, exc.body)
+            except Exception:
+                response = JsonResponse(500, {'error': 'internal_error'})
             payload = json.dumps(response.body, separators=(',', ':')).encode('utf-8')
             try:
                 self.send_response(response.status)
@@ -141,6 +158,35 @@ def get_json(base_url: str, path: str) -> dict:
         return result
     except (URLError, OSError, http.client.HTTPException, ValueError) as exc:
         raise JsonError(503, 'editorial_unavailable') from exc
+
+
+def request_json(method: str, base_url: str, path: str, payload: dict | None = None) -> dict:
+    validate_loopback_url(base_url)
+    opener = build_opener(ProxyHandler({}), _NoRedirect())
+    data = None
+    headers = {}
+    if payload is not None:
+        data = json.dumps(payload).encode('utf-8')
+        headers['Content-Type'] = 'application/json'
+    request = Request(base_url.rstrip('/') + path, data=data, headers=headers, method=method)
+    try:
+        try:
+            with opener.open(request, timeout=15) as response:
+                result = json.load(response)
+        except HTTPError as exc:
+            with exc:
+                result = json.load(exc)
+            if not isinstance(result, dict) or not isinstance(result.get('error'), str):
+                raise ValueError('invalid error payload')
+            error = result.pop('error')
+            raise JsonError(exc.code, error, **result) from exc
+        if not isinstance(result, dict):
+            raise ValueError('invalid response payload')
+        return result
+    except JsonError:
+        raise
+    except (URLError, OSError, http.client.HTTPException, ValueError) as exc:
+        raise UpstreamTransportError('board_unavailable') from exc
 
 
 def serve_loopback(endpoints: list[Endpoint], port: int) -> ThreadingHTTPServer:

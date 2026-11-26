@@ -2,6 +2,7 @@ import sqlite3
 from contextlib import closing, contextmanager
 from pathlib import Path
 
+from editorial.live import init_live_swap_schema
 from editorial.proofs import init_proof_schema
 from editorial.revisions import init_revision_schema
 from exhibits.catalog import init_catalog_schema
@@ -18,6 +19,7 @@ class EditorialStore:
             init_revision_schema(db)
             init_proof_schema(db)
             init_issue_schema(db)
+            init_live_swap_schema(db)
 
     @contextmanager
     def transaction(self, *, write: bool = True):

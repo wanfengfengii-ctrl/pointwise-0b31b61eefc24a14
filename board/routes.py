@@ -3,6 +3,7 @@ from dataclasses import asdict
 from urllib.parse import quote
 
 from board.device import get_device_exhibit
+from board.live_routes import live_swap_endpoints
 from board.mounting import prepare_panel
 from board.readback import get_mount_receipt
 from board.storage import BoardStore
@@ -66,7 +67,9 @@ def board_endpoints(store: BoardStore, editorial_url: str) -> list[Endpoint]:
         return JsonResponse(200, {'state': 'ready', 'receipt': asdict(original)})
 
     return [Endpoint('POST', '/exhibits/{exhibit_id}/mount', mount),
-            Endpoint('GET', '/mounts/{mount_id}', receipt)] + floor_endpoints(store, known_exhibit)
+            Endpoint('GET', '/mounts/{mount_id}', receipt)] + floor_endpoints(store, known_exhibit) + live_swap_endpoints(
+        store, editorial_url, known_exhibit
+    )
 
 
 def serve_board(path, editorial_url: str, port: int = 8102, *, fault_for=None):
