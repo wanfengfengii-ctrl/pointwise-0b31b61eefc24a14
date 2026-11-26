@@ -1,0 +1,6 @@
+{
+  "registration": {"exhibit_id": "craft", "device_id": "sign-1", "rows": 2, "columns": 1, "cell_width": 3},
+  "initial": [["甲"], ["乙"]],
+  "back": [["丙"], ["丁"]],
+  "replacement": [["戊"], ["己"]]
+}
